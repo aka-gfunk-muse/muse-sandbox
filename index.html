@@ -201,7 +201,7 @@ function press() {
   state.holding = true;
   if (!state.running) return;
   if (s.mode === "roll") {
-    s.mode = "air"; s.vy = -13.5; s.spin = 0;
+    s.mode = "air"; s.vy = -15.5; s.spin = 0;
     sfx.ollie();
     burst(s.x, GROUND, 8, "#cfd6ff", 2);
   }
@@ -258,14 +258,14 @@ function update(dt) {
   state.t += dt;
   if (state.pace === undefined) state.pace = 1;
   if (moveDir !== 0 && state.skater.mode === "roll") state.pace = Math.max(0.55, Math.min(1.7, state.pace + moveDir * dt * 1.4));
-  state.speed = Math.min(9.5, (3.2 + state.t * 0.045) * state.pace);
+  state.speed = Math.min(16, (7.5 + state.t * 0.11) * state.pace);
   state.scroll += state.speed * dt * 60 * 0.016 * 3.4;
 
   // spawn gopher holes and ornaments ahead, in world coordinates
   state.nextHole -= state.speed * dt * 60 * 0.055;
   if (state.nextHole <= 0) {
     state.holes.push({ x: W + 60, w: 54 + Math.random() * 40, passed: false });
-    state.nextHole = 340 + Math.random() * 380;
+    state.nextHole = 420 + Math.random() * 460;
   }
   state.nextOrn -= state.speed * dt * 60 * 0.055;
   if (state.nextOrn <= 0) {
@@ -275,7 +275,7 @@ function update(dt) {
   }
   const drift = state.speed * dt * 60 * 0.055;
   if (s.mode !== "grind") state.railX -= drift;
-  if (railX2() < -90) state.railX = W + 260 + Math.random() * 420; // next stair set rolls in
+  if (railX2() < -90) state.railX = W + 340 + Math.random() * 520; // next stair set rolls in
   for (const h of state.holes) h.x -= drift;
   for (const o of state.orns) o.x -= drift;
   state.holes = state.holes.filter(h => h.x > -120);
@@ -283,7 +283,7 @@ function update(dt) {
 
   // skater physics
   if (s.mode === "air") {
-    s.vy += 0.62 * dt * 60 * 0.016 * 3.2;
+    s.vy += 0.95 * dt * 60 * 0.016 * 3.2;
     s.y += s.vy * dt * 60 * 0.016 * 3.2;
     if (spinDir !== 0) {
       s.spin += spinDir * dt * 7.5;
@@ -308,7 +308,7 @@ function update(dt) {
       bankCombo(spins ? `${spins * 360}° landed` : "clean");
     }
   } else if (s.mode === "grind") {
-    s.x += 2.6 * dt * 60 * 0.016 * 3.2;
+    s.x += 5.2 * dt * 60 * 0.016 * 3.2;
     s.y = railYAt(Math.min(s.x, railX2()));
     state.comboPoints += dt * 90;
     if (Math.random() < 0.75) { burst(s.x - 6, s.y + 4, 2, "#ffd166", 1.6); sfx.grind(); }
