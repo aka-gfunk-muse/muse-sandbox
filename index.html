@@ -258,7 +258,7 @@ function update(dt) {
   state.t += dt;
   if (state.pace === undefined) state.pace = 1;
   if (moveDir !== 0 && state.skater.mode === "roll") state.pace = Math.max(0.55, Math.min(1.7, state.pace + moveDir * dt * 1.4));
-  state.speed = Math.min(23, (11.5 + state.t * 0.19) * state.pace);
+  state.speed = Math.min(30, (15 + state.t * 0.25) * state.pace);
   state.scroll += state.speed * dt * 60 * 0.016 * 3.4;
 
   // spawn gopher holes and ornaments ahead, in world coordinates
@@ -286,7 +286,7 @@ function update(dt) {
     s.vy += 2600 * dt;
     s.y += s.vy * dt;
     if (spinDir !== 0) {
-      s.spin += spinDir * dt * 7.5;
+      s.spin += spinDir * dt * 14; // full 360 in about 0.45s
       s.rot = s.spin;
     }
     // catch the rail?
@@ -308,7 +308,7 @@ function update(dt) {
       bankCombo(spins ? `${spins * 360}° landed` : "clean");
     }
   } else if (s.mode === "grind") {
-    s.x += 7.5 * dt * 60 * 0.016 * 3.2;
+    s.x += 460 * dt; // grind travel, px/sec
     s.y = railYAt(Math.min(s.x, railX2()));
     state.comboPoints += dt * 90;
     if (Math.random() < 0.75) { burst(s.x - 6, s.y + 4, 2, "#ffd166", 1.6); sfx.grind(); }
