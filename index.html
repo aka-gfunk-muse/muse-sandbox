@@ -76,8 +76,8 @@
     </div>
     <div id="touch" aria-label="Touch controls">
       <div class="cluster">
-        <button id="spinL" class="spin" aria-label="Spin left">↺</button>
-        <button id="spinR" class="spin" aria-label="Spin right">↻</button>
+        <button id="spinL" class="spin" aria-label="Brake, or spin left in the air">◀</button>
+        <button id="spinR" class="spin" aria-label="Push faster, or spin right in the air">▶</button>
       </div>
       <div class="cluster">
         <button id="ollieBtn" aria-label="Ollie, hold to grind">OLLIE<br><small>hold = grind</small></button>
@@ -85,8 +85,8 @@
     </div>
     <p id="howto">
       <kbd>Space</kbd> / tap = ollie &nbsp;·&nbsp; hold <kbd>Space</kbd> on the rail = grind &nbsp;·&nbsp;
-      <kbd>←</kbd><kbd>→</kbd> in the air = spin tricks &nbsp;·&nbsp; land clean to bank the combo<br>
-      On mobile: big OLLIE button (hold to grind), spin buttons while airborne
+      <kbd>←</kbd> brake / <kbd>→</kbd> push on the ground, same keys spin in the air &nbsp;·&nbsp; land clean to bank the combo<br>
+      On mobile: ◀ ▶ brake and push (they spin you mid-air), big OLLIE button, hold it on the rail to grind
     </p>
   </div>
 
@@ -206,16 +206,17 @@ function press() {
 }
 function release() { state.holding = false; }
 let spinDir = 0;
+let moveDir = 0; // -1 brake, +1 push, while grounded
 addEventListener("keydown", (e) => {
   if (e.code === "Space") { e.preventDefault(); if (!e.repeat) press(); }
-  if (e.code === "ArrowLeft") spinDir = -1;
-  if (e.code === "ArrowRight") spinDir = 1;
+  if (e.code === "ArrowLeft") { spinDir = -1; moveDir = -1; }
+  if (e.code === "ArrowRight") { spinDir = 1; moveDir = 1; }
   if (e.code === "Enter" && !state.running) startRun();
 });
 addEventListener("keyup", (e) => {
   if (e.code === "Space") release();
-  if (e.code === "ArrowLeft" && spinDir < 0) spinDir = 0;
-  if (e.code === "ArrowRight" && spinDir > 0) spinDir = 0;
+  if (e.code === "ArrowLeft") { if (spinDir < 0) spinDir = 0; if (moveDir < 0) moveDir = 0; }
+  if (e.code === "ArrowRight") { if (spinDir > 0) spinDir = 0; if (moveDir > 0) moveDir = 0; }
 });
 cv.addEventListener("pointerdown", (e) => { e.preventDefault(); press(); });
 addEventListener("pointerup", release);
@@ -232,8 +233,8 @@ function bindHold(id, down, up) {
   el.addEventListener("contextmenu", (e) => e.preventDefault());
 }
 bindHold("ollieBtn", press, release);
-bindHold("spinL", () => { spinDir = -1; }, () => { if (spinDir < 0) spinDir = 0; });
-bindHold("spinR", () => { spinDir = 1; }, () => { if (spinDir > 0) spinDir = 0; });
+bindHold("spinL", () => { spinDir = -1; moveDir = -1; }, () => { if (spinDir < 0) spinDir = 0; if (moveDir < 0) moveDir = 0; });
+bindHold("spinR", () => { spinDir = 1; moveDir = 1; }, () => { if (spinDir > 0) spinDir = 0; if (moveDir > 0) moveDir = 0; });
 
 els.sound.onclick = () => {
   soundOn = !soundOn;
@@ -253,7 +254,9 @@ function startRun() {
 function update(dt) {
   const s = state.skater;
   state.t += dt;
-  state.speed = Math.min(6.4, 3.2 + state.t * 0.045);
+  if (state.pace === undefined) state.pace = 1;
+  if (moveDir !== 0 && state.skater.mode === "roll") state.pace = Math.max(0.55, Math.min(1.7, state.pace + moveDir * dt * 1.4));
+  state.speed = Math.min(9.5, (3.2 + state.t * 0.045) * state.pace);
   state.scroll += state.speed * dt * 60 * 0.016 * 3.4;
 
   // spawn gopher holes and ornaments ahead, in world coordinates
@@ -540,7 +543,7 @@ function drawDog(x, flip, coat) {
   }
   // chest
   ctx.fillStyle = coat.chest;
-  ctx.beginPath(); ctx.ellipse(headX - 24, -13, 24, 12, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath(); ctx.ellipse(headX - 16, -12, coat.accent ? 13 : 20, coat.accent ? 8 : 11, 0, 0, Math.PI * 2); ctx.fill();
   // head (face accents can differ from the body, e.g. tan cheeks on a black dog)
   ctx.fillStyle = coat.face || coat.body;
   ctx.beginPath(); ctx.arc(headX, -34, 15, 0, Math.PI * 2); ctx.fill();
@@ -556,6 +559,11 @@ function drawDog(x, flip, coat) {
   ctx.fillStyle = coat.chest;
   ctx.beginPath(); ctx.ellipse(headX + 10, -28, 9, 7, 0, 0, Math.PI * 2); ctx.fill();
   if (coat.saddle) { ctx.fillRect(headX + 2, -48, 5, 16); } // white blaze up the face
+  if (coat.accent) { // small light brown accents: cheek patch and eyebrow dot
+    ctx.fillStyle = coat.accent;
+    ctx.beginPath(); ctx.ellipse(headX + 3, -27, 6, 4.5, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.arc(headX + 6, -42, 2.2, 0, Math.PI * 2); ctx.fill();
+  }
   // eye + nose
   ctx.fillStyle = "#2b1c10";
   ctx.beginPath(); ctx.arc(headX + 5, -37, 2.4, 0, Math.PI * 2); ctx.fill();
@@ -565,7 +573,7 @@ function drawDog(x, flip, coat) {
 function drawCorgis() {
   // two supervisors, watching from the porch
   // left: tri-color corgi, black saddle, tan cheeks and legs, white chest and blaze
-  drawDog(72, 1, { body: "#26221f", saddle: null, chest: "#fff4e6", ear: "#26221f", leg: "#26221f", face: "#c98a4b", long: false });
+  drawDog(72, 1, { body: "#26221f", saddle: null, chest: "#fff4e6", ear: "#26221f", leg: "#26221f", face: "#26221f", accent: "#c98a4b", long: false });
   // right: dorgi, all orange/light brown, longer body, lower ears
   drawDog(W - 92, -1, { body: "#e0a35c", saddle: null, chest: "#e8b878", ear: "#c98a4b", leg: "#e0a35c", long: true });
 }
