@@ -1,0 +1,562 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
+<title>Rail Slide: Break Quest</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: "Segoe UI", system-ui, sans-serif;
+    background: #0b1026; color: #eef1ff;
+    min-height: 100vh; display: flex; flex-direction: column; align-items: center;
+    padding: 18px 12px 28px;
+    background-image: radial-gradient(ellipse at 50% -10%, #24306e 0%, #0b1026 60%);
+  }
+  h1 { font-size: clamp(26px, 5vw, 42px); letter-spacing: .5px; text-align: center; }
+  h1 .gold { color: #ffd166; }
+  p.sub { color: #aab4e8; margin: 6px 0 14px; text-align: center; max-width: 640px; }
+  #wrap { width: min(960px, 100%); }
+  canvas {
+    width: 100%; aspect-ratio: 16 / 9; display: block;
+    border-radius: 14px; border: 2px solid #33407e;
+    box-shadow: 0 18px 50px rgba(0,0,0,.55); touch-action: none; cursor: pointer;
+    background: #141b3d;
+  }
+  #hud {
+    display: flex; gap: 10px; flex-wrap: wrap; justify-content: space-between;
+    margin: 12px 0; font-size: 15px;
+  }
+  .stat { background: #18204a; border: 1px solid #33407e; border-radius: 10px; padding: 8px 14px; }
+  .stat b { color: #ffd166; font-variant-numeric: tabular-nums; }
+  #controls { display: flex; gap: 10px; flex-wrap: wrap; justify-content: center; }
+  button {
+    font: inherit; font-weight: 600; color: #0b1026; background: #ffd166;
+    border: 0; border-radius: 10px; padding: 10px 18px; cursor: pointer;
+  }
+  button.secondary { background: #2a3570; color: #eef1ff; }
+  button:active { transform: translateY(1px); }
+  kbd {
+    background: #232c5c; border: 1px solid #44519b; border-bottom-width: 3px;
+    border-radius: 5px; padding: 1px 6px; font-family: inherit; font-size: 13px;
+  }
+  #howto { color: #aab4e8; text-align: center; margin-top: 14px; line-height: 1.9; font-size: 14px; }
+</style>
+</head>
+<body>
+  <h1>🛹 Rail Slide: <span class="gold">Break Quest</span></h1>
+  <p class="sub">Christmas break, concrete steps, one brand new stair rail. Grind the rail, ollie the gopher holes,
+     grab the ornaments, and try not to eat pavement in front of the corgis.</p>
+
+  <div id="wrap">
+    <canvas id="game" width="960" height="540" aria-label="Rail Slide game canvas"></canvas>
+    <div id="hud">
+      <div class="stat">Score <b id="score">0</b></div>
+      <div class="stat">Combo <b id="combo">x1</b></div>
+      <div class="stat">Ornaments <b id="orn">0</b></div>
+      <div class="stat">Best <b id="best">0</b></div>
+      <div class="stat" id="msg">Press Start, then ollie with Space</div>
+    </div>
+    <div id="controls">
+      <button id="startBtn">▶ Start run</button>
+      <button id="soundBtn" class="secondary">🔊 Sound on</button>
+    </div>
+    <p id="howto">
+      <kbd>Space</kbd> / tap = ollie &nbsp;·&nbsp; hold <kbd>Space</kbd> on the rail = grind &nbsp;·&nbsp;
+      <kbd>←</kbd><kbd>→</kbd> in the air = spin tricks &nbsp;·&nbsp; land clean to bank the combo
+    </p>
+  </div>
+
+<script>
+"use strict";
+/* Rail Slide: Break Quest
+   A tiny dependency-free canvas game. Physics, parallax, particles,
+   synthesized sound, combo scoring. No assets, everything is drawn. */
+
+const cv = document.getElementById("game");
+const ctx = cv.getContext("2d");
+const W = cv.width, H = cv.height;
+const GROUND = H - 92;
+
+const els = {
+  score: document.getElementById("score"),
+  combo: document.getElementById("combo"),
+  orn: document.getElementById("orn"),
+  best: document.getElementById("best"),
+  msg: document.getElementById("msg"),
+  start: document.getElementById("startBtn"),
+  sound: document.getElementById("soundBtn"),
+};
+
+let best = Number(localStorage.getItem("railslide-best") || 0);
+els.best.textContent = best;
+
+/* ---------- sound (synthesized, no files) ---------- */
+let audio = null, soundOn = true;
+function beep(freq, dur, type = "sine", gain = 0.12, slide = 0) {
+  if (!soundOn) return;
+  try {
+    audio = audio || new (window.AudioContext || window.webkitAudioContext)();
+    const t = audio.currentTime;
+    const o = audio.createOscillator(), g = audio.createGain();
+    o.type = type; o.frequency.setValueAtTime(freq, t);
+    if (slide) o.frequency.exponentialRampToValueAtTime(Math.max(40, freq + slide), t + dur);
+    g.gain.setValueAtTime(gain, t);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    o.connect(g).connect(audio.destination);
+    o.start(t); o.stop(t + dur);
+  } catch (e) { /* audio is optional */ }
+}
+const sfx = {
+  ollie: () => beep(320, 0.14, "triangle", 0.10, 260),
+  grind: () => beep(1400 + Math.random() * 500, 0.05, "sawtooth", 0.025),
+  grab:  () => { beep(880, 0.09, "sine", 0.10); setTimeout(() => beep(1320, 0.12, "sine", 0.10), 60); },
+  land:  () => beep(180, 0.10, "triangle", 0.10, -80),
+  bail:  () => beep(220, 0.35, "square", 0.08, -160),
+  trick: () => beep(660, 0.10, "triangle", 0.08, 220),
+};
+
+/* ---------- world ---------- */
+const RAIL = { x1: 330, y1: GROUND - 118, x2: 640, y2: GROUND - 34 };
+const STAIRS = 6;
+
+let state, raf = null, lastTs = 0;
+function freshState() {
+  return {
+    running: false, over: false, t: 0, scroll: 0, speed: 3.2,
+    score: 0, combo: 1, comboPoints: 0, ornaments: 0,
+    skater: { x: 150, y: GROUND, vy: 0, rot: 0, spin: 0, mode: "roll", grindT: 0 },
+    holes: [], orns: [], parts: [], floats: [],
+    nextHole: 700, nextOrn: 420, holding: false,
+    shake: 0, message: "",
+  };
+}
+state = freshState();
+
+function railYAt(x) {
+  const t = (x - RAIL.x1) / (RAIL.x2 - RAIL.x1);
+  return RAIL.y1 + t * (RAIL.y2 - RAIL.y1);
+}
+function addFloat(x, y, text, color = "#ffd166") {
+  state.floats.push({ x, y, text, color, life: 1 });
+}
+function burst(x, y, n, color, spread = 3) {
+  for (let i = 0; i < n; i++) {
+    state.parts.push({
+      x, y, vx: (Math.random() - 0.5) * spread * 2,
+      vy: -Math.random() * spread, life: 1, color, r: 2 + Math.random() * 3,
+    });
+  }
+}
+function bankCombo(why) {
+  if (state.comboPoints > 0) {
+    const pts = Math.round(state.comboPoints * state.combo);
+    state.score += pts;
+    addFloat(state.skater.x, state.skater.y - 90, `+${pts} ${why}`);
+  }
+  state.comboPoints = 0; state.combo = 1;
+}
+function bail(reason) {
+  state.over = true; state.running = false; state.shake = 10;
+  sfx.bail();
+  burst(state.skater.x, state.skater.y - 20, 26, "#ff8fa3", 4);
+  els.msg.textContent = reason + " Press Start to run it back.";
+  els.start.textContent = "↻ Run it back";
+  if (state.score > best) {
+    best = state.score;
+    localStorage.setItem("railslide-best", String(best));
+    els.best.textContent = best;
+    els.msg.textContent = "New best score! " + reason;
+  }
+}
+
+/* ---------- input ---------- */
+function press() {
+  const s = state.skater;
+  state.holding = true;
+  if (!state.running) return;
+  if (s.mode === "roll") {
+    s.mode = "air"; s.vy = -13.5; s.spin = 0;
+    sfx.ollie();
+    burst(s.x, GROUND, 8, "#cfd6ff", 2);
+  }
+}
+function release() { state.holding = false; }
+let spinDir = 0;
+addEventListener("keydown", (e) => {
+  if (e.code === "Space") { e.preventDefault(); if (!e.repeat) press(); }
+  if (e.code === "ArrowLeft") spinDir = -1;
+  if (e.code === "ArrowRight") spinDir = 1;
+  if (e.code === "Enter" && !state.running) startRun();
+});
+addEventListener("keyup", (e) => {
+  if (e.code === "Space") release();
+  if (e.code === "ArrowLeft" && spinDir < 0) spinDir = 0;
+  if (e.code === "ArrowRight" && spinDir > 0) spinDir = 0;
+});
+cv.addEventListener("pointerdown", (e) => { e.preventDefault(); press(); });
+addEventListener("pointerup", release);
+
+els.sound.onclick = () => {
+  soundOn = !soundOn;
+  els.sound.textContent = soundOn ? "🔊 Sound on" : "🔇 Sound off";
+};
+els.start.onclick = startRun;
+function startRun() {
+  state = freshState();
+  state.running = true;
+  els.start.textContent = "↻ Restart";
+  els.msg.textContent = "Ollie onto the rail and hold to grind!";
+  lastTs = 0;
+  if (!raf) raf = requestAnimationFrame(frame);
+}
+
+/* ---------- update ---------- */
+function update(dt) {
+  const s = state.skater;
+  state.t += dt;
+  state.speed = Math.min(6.4, 3.2 + state.t * 0.045);
+  state.scroll += state.speed * dt * 60 * 0.016 * 3.4;
+
+  // spawn gopher holes and ornaments ahead, in world coordinates
+  state.nextHole -= state.speed * dt * 60 * 0.055;
+  if (state.nextHole <= 0) {
+    state.holes.push({ x: W + 60, w: 54 + Math.random() * 40, passed: false });
+    state.nextHole = 340 + Math.random() * 380;
+  }
+  state.nextOrn -= state.speed * dt * 60 * 0.055;
+  if (state.nextOrn <= 0) {
+    const high = Math.random() < 0.55;
+    state.orns.push({ x: W + 60, y: high ? GROUND - 150 - Math.random() * 60 : GROUND - 46, got: false, hue: [0, 45, 140, 200, 320][Math.floor(Math.random() * 5)] });
+    state.nextOrn = 260 + Math.random() * 320;
+  }
+  const drift = state.speed * dt * 60 * 0.055;
+  for (const h of state.holes) h.x -= drift;
+  for (const o of state.orns) o.x -= drift;
+  state.holes = state.holes.filter(h => h.x > -120);
+  state.orns = state.orns.filter(o => o.x > -60 && !o.got);
+
+  // skater physics
+  if (s.mode === "air") {
+    s.vy += 0.62 * dt * 60 * 0.016 * 3.2;
+    s.y += s.vy * dt * 60 * 0.016 * 3.2;
+    if (spinDir !== 0) {
+      s.spin += spinDir * dt * 7.5;
+      s.rot = s.spin;
+    }
+    // catch the rail?
+    if (state.holding && s.x >= RAIL.x1 && s.x <= RAIL.x2 && Math.abs(s.y - railYAt(s.x)) < 26 && s.vy > -2) {
+      s.mode = "grind"; s.y = railYAt(s.x); s.vy = 0; s.rot = Math.atan2(RAIL.y2 - RAIL.y1, RAIL.x2 - RAIL.x1);
+      const spins = Math.abs(Math.round(s.spin / (Math.PI * 2)));
+      if (spins > 0) { state.comboPoints += 150 * spins; state.combo += spins; addFloat(s.x, s.y - 80, `${spins * 360}° to grind!`); sfx.trick(); }
+      else addFloat(s.x, s.y - 80, "Grinding!");
+      s.spin = 0;
+    } else if (s.y >= GROUND) {
+      s.y = GROUND;
+      const spins = Math.abs(Math.round(s.spin / (Math.PI * 2)));
+      const clean = Math.abs(((s.rot % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2)) < 0.65 ||
+                    Math.abs(((s.rot % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2) - Math.PI * 2) < 0.65;
+      if (!clean && Math.abs(s.spin) > 0.6) return bail("Landed sideways. The corgis saw everything.");
+      if (spins > 0) { state.comboPoints += 150 * spins; state.combo += spins; }
+      s.mode = "roll"; s.rot = 0; s.spin = 0; s.vy = 0;
+      sfx.land();
+      bankCombo(spins ? `${spins * 360}° landed` : "clean");
+    }
+  } else if (s.mode === "grind") {
+    s.x += 2.6 * dt * 60 * 0.016 * 3.2;
+    s.y = railYAt(Math.min(s.x, RAIL.x2));
+    state.comboPoints += dt * 90;
+    if (Math.random() < 0.75) { burst(s.x - 6, s.y + 4, 2, "#ffd166", 1.6); sfx.grind(); }
+    if (!state.holding || s.x >= RAIL.x2) {
+      s.mode = "air"; s.vy = state.holding ? -6 : -3; s.rot = 0; s.spin = 0;
+      if (s.x >= RAIL.x2) { state.comboPoints += 100; addFloat(s.x, s.y - 80, "Full rail! +100"); }
+      s.x = Math.min(s.x, RAIL.x2 + 4);
+    }
+  } else { // roll
+    s.y = GROUND; s.rot = 0;
+    if (s.x > 150) s.x = Math.max(150, s.x - dt * 90);
+  }
+
+  // gopher holes: rolling into one ends the run, ollieing over scores
+  for (const h of state.holes) {
+    const over = s.x > h.x && s.x < h.x + h.w;
+    if (over && s.mode === "roll") return bail("Front wheel, meet gopher hole.");
+    if (!h.passed && h.x + h.w < s.x) {
+      h.passed = true;
+      if (s.mode === "air" || s.mode === "grind") {
+        state.comboPoints += 40;
+        addFloat(s.x, s.y - 80, "Gopher gap +40", "#9be7c4");
+      }
+    }
+  }
+  // ornaments
+  for (const o of state.orns) {
+    if (Math.abs(o.x - s.x) < 34 && Math.abs(o.y - (s.y - 42)) < 48) {
+      o.got = true; state.ornaments++;
+      state.comboPoints += 60;
+      burst(o.x, o.y, 14, `hsl(${o.hue} 90% 70%)`, 3);
+      addFloat(o.x, o.y - 26, "+60", `hsl(${o.hue} 90% 75%)`);
+      sfx.grab();
+    }
+  }
+  // particles and floating text
+  for (const p of state.parts) { p.x += p.vx; p.y += p.vy; p.vy += 0.18; p.life -= dt * 1.6; }
+  state.parts = state.parts.filter(p => p.life > 0);
+  for (const f of state.floats) { f.y -= dt * 42; f.life -= dt * 0.9; }
+  state.floats = state.floats.filter(f => f.life > 0);
+  if (state.shake > 0) state.shake = Math.max(0, state.shake - dt * 26);
+
+  els.score.textContent = state.score + Math.round(state.comboPoints * state.combo);
+  els.combo.textContent = "x" + state.combo;
+  els.orn.textContent = state.ornaments;
+}
+
+/* ---------- drawing ---------- */
+function drawSky() {
+  const g = ctx.createLinearGradient(0, 0, 0, H);
+  g.addColorStop(0, "#10173a"); g.addColorStop(0.62, "#2a2f63"); g.addColorStop(1, "#4a3a6e");
+  ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+  // stars
+  ctx.fillStyle = "rgba(255,255,255,.8)";
+  for (let i = 0; i < 70; i++) {
+    const x = (i * 173.3 - state.scroll * 0.05) % W, y = (i * 97.7) % 240;
+    ctx.globalAlpha = 0.35 + 0.65 * Math.abs(Math.sin(state.t * 2 + i));
+    ctx.fillRect((x + W) % W, y, 2, 2);
+  }
+  ctx.globalAlpha = 1;
+  // moon
+  ctx.fillStyle = "#f6ead2";
+  ctx.beginPath(); ctx.arc(W - 110, 78, 34, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = "#141b3d";
+  ctx.beginPath(); ctx.arc(W - 94, 68, 30, 0, Math.PI * 2); ctx.fill();
+  // distant houses
+  ctx.fillStyle = "#1b2350";
+  for (let i = -1; i < 6; i++) {
+    const x = i * 210 - (state.scroll * 0.22 % 210);
+    ctx.fillRect(x, GROUND - 118, 150, 118);
+    ctx.beginPath();
+    ctx.moveTo(x - 8, GROUND - 118); ctx.lineTo(x + 75, GROUND - 168); ctx.lineTo(x + 158, GROUND - 118);
+    ctx.closePath(); ctx.fill();
+    ctx.fillStyle = "#ffd98a";
+    ctx.fillRect(x + 26, GROUND - 88, 22, 26); ctx.fillRect(x + 96, GROUND - 88, 22, 26);
+    ctx.fillStyle = "#1b2350";
+  }
+}
+function drawTree(x, base, scale) {
+  ctx.save(); ctx.translate(x, base); ctx.scale(scale, scale);
+  ctx.fillStyle = "#5a3d24"; ctx.fillRect(-6, -26, 12, 26);
+  const layers = [[86, -26], [68, -78], [48, -126]];
+  ctx.fillStyle = "#1e6b4a";
+  for (const [w, y] of layers) {
+    ctx.beginPath(); ctx.moveTo(-w / 2, y); ctx.lineTo(0, y - 74); ctx.lineTo(w / 2, y); ctx.closePath(); ctx.fill();
+  }
+  // lights
+  const cols = ["#ff5d73", "#ffd166", "#6ee7a8", "#6ec3ff", "#e39bff"];
+  for (let i = 0; i < 26; i++) {
+    const yy = -36 - i * 6.4, spread = 40 * (1 - i / 34);
+    const xx = Math.sin(i * 2.4) * spread;
+    ctx.fillStyle = cols[i % cols.length];
+    ctx.globalAlpha = 0.55 + 0.45 * Math.sin(state.t * 5 + i * 1.7);
+    ctx.beginPath(); ctx.arc(xx, yy, 3.4, 0, Math.PI * 2); ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+  ctx.fillStyle = "#ffd166";
+  ctx.beginPath();
+  for (let i = 0; i < 10; i++) {
+    const a = -Math.PI / 2 + i * Math.PI / 5, r = i % 2 ? 6 : 14;
+    ctx[i ? "lineTo" : "moveTo"](Math.cos(a) * r, -212 + Math.sin(a) * r);
+  }
+  ctx.closePath(); ctx.fill();
+  ctx.restore();
+}
+function drawGround() {
+  ctx.fillStyle = "#232a52"; ctx.fillRect(0, GROUND, W, H - GROUND);
+  ctx.fillStyle = "#39406e"; ctx.fillRect(0, GROUND, W, 6);
+  ctx.fillStyle = "rgba(255,255,255,.16)";
+  for (let i = 0; i < 14; i++) {
+    const x = i * 90 - (state.scroll % 90);
+    ctx.fillRect(x, GROUND + 34, 44, 5);
+  }
+  // snow dusting
+  ctx.fillStyle = "rgba(240,246,255,.75)";
+  for (let i = 0; i < 26; i++) {
+    const x = (i * 131.7 - state.scroll * 0.9) % W;
+    ctx.beginPath(); ctx.ellipse((x + W) % W, GROUND + 12 + (i % 4) * 16, 26, 4, 0, 0, Math.PI * 2); ctx.fill();
+  }
+}
+function drawStairsAndRail() {
+  const stepW = (RAIL.x2 - RAIL.x1 + 70) / STAIRS;
+  for (let i = 0; i < STAIRS; i++) {
+    const x = RAIL.x1 - 46 + i * stepW;
+    const top = GROUND - (STAIRS - i) * 19;
+    ctx.fillStyle = i % 2 ? "#8d93ad" : "#7c829c";
+    ctx.fillRect(x, top, stepW, GROUND - top);
+    ctx.fillStyle = "rgba(255,255,255,.35)";
+    ctx.fillRect(x, top, stepW, 4);
+  }
+  // rail posts
+  ctx.strokeStyle = "#c8cede"; ctx.lineWidth = 6; ctx.lineCap = "round";
+  for (const t of [0, 0.33, 0.66, 1]) {
+    const x = RAIL.x1 + t * (RAIL.x2 - RAIL.x1), y = railYAt(x);
+    ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x, y + 52); ctx.stroke();
+  }
+  // rail bar
+  ctx.strokeStyle = "#e8ecf7"; ctx.lineWidth = 8;
+  ctx.beginPath(); ctx.moveTo(RAIL.x1 - 16, RAIL.y1 + 5); ctx.lineTo(RAIL.x2 + 16, RAIL.y2 - 4); ctx.stroke();
+  ctx.strokeStyle = "rgba(255,209,102,.85)"; ctx.lineWidth = 2.5;
+  ctx.beginPath(); ctx.moveTo(RAIL.x1 - 16, RAIL.y1 + 2); ctx.lineTo(RAIL.x2 + 16, RAIL.y2 - 7); ctx.stroke();
+}
+function drawHoles() {
+  for (const h of state.holes) {
+    ctx.fillStyle = "#0a0d22";
+    ctx.beginPath(); ctx.ellipse(h.x + h.w / 2, GROUND + 8, h.w / 2, 13, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = "#4c3a28";
+    for (let i = 0; i < 5; i++) {
+      ctx.beginPath();
+      ctx.ellipse(h.x + 6 + i * (h.w / 4.4), GROUND + 2 + (i % 2) * 5, 9, 5, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    // gopher peeking
+    const peek = Math.max(0, Math.sin(state.t * 3 + h.x * 0.01));
+    if (peek > 0.55) {
+      const gx = h.x + h.w / 2, gy = GROUND + 4 - (peek - 0.55) * 34;
+      ctx.fillStyle = "#9a6b43";
+      ctx.beginPath(); ctx.arc(gx, gy, 11, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = "#2b1c10";
+      ctx.beginPath(); ctx.arc(gx - 4, gy - 2, 2, 0, Math.PI * 2); ctx.arc(gx + 4, gy - 2, 2, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = "#fff"; ctx.fillRect(gx - 3, gy + 4, 6, 6);
+    }
+  }
+}
+function drawOrnaments() {
+  for (const o of state.orns) {
+    const bob = Math.sin(state.t * 4 + o.x * 0.05) * 4;
+    ctx.strokeStyle = "rgba(255,255,255,.5)"; ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.moveTo(o.x, o.y + bob - 22); ctx.lineTo(o.x, o.y + bob - 10); ctx.stroke();
+    const g = ctx.createRadialGradient(o.x - 5, o.y + bob - 5, 2, o.x, o.y + bob, 15);
+    g.addColorStop(0, `hsl(${o.hue} 95% 85%)`);
+    g.addColorStop(1, `hsl(${o.hue} 85% 48%)`);
+    ctx.fillStyle = g;
+    ctx.beginPath(); ctx.arc(o.x, o.y + bob, 13, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = "#ffd166"; ctx.fillRect(o.x - 4, o.y + bob - 17, 8, 6);
+  }
+}
+function drawSkater() {
+  const s = state.skater;
+  ctx.save();
+  ctx.translate(s.x, s.y);
+  ctx.rotate(s.mode === "air" ? s.rot : (s.mode === "grind" ? s.rot : 0));
+  // board
+  ctx.fillStyle = "#e2543e";
+  ctx.beginPath(); ctx.roundRect(-30, -8, 60, 7, 4); ctx.fill();
+  ctx.fillStyle = "#f2f2f2";
+  for (const wx of [-19, 19]) { ctx.beginPath(); ctx.arc(wx, 2, 5, 0, Math.PI * 2); ctx.fill(); }
+  // legs
+  ctx.strokeStyle = "#2e3a8f"; ctx.lineWidth = 9; ctx.lineCap = "round";
+  const bend = s.mode === "air" ? 12 : 4;
+  ctx.beginPath(); ctx.moveTo(-14, -10); ctx.lineTo(-6, -30 + bend * 0.4); ctx.lineTo(2, -46); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(16, -10); ctx.lineTo(10, -30 + bend * 0.4); ctx.lineTo(4, -46); ctx.stroke();
+  // torso (festive sweater)
+  ctx.strokeStyle = "#c62f4d"; ctx.lineWidth = 15;
+  ctx.beginPath(); ctx.moveTo(3, -46); ctx.lineTo(7, -76); ctx.stroke();
+  ctx.strokeStyle = "#ffd166"; ctx.lineWidth = 4;
+  ctx.beginPath(); ctx.moveTo(-2, -62); ctx.lineTo(12, -62); ctx.stroke();
+  // arms
+  ctx.strokeStyle = "#c62f4d"; ctx.lineWidth = 8;
+  const armSwing = s.mode === "grind" ? -16 : Math.sin(state.t * 6) * 7;
+  ctx.beginPath(); ctx.moveTo(7, -72); ctx.lineTo(-16, -58 + armSwing); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(7, -72); ctx.lineTo(30, -60 - armSwing); ctx.stroke();
+  // head + Santa hat
+  ctx.fillStyle = "#f2c49b";
+  ctx.beginPath(); ctx.arc(9, -90, 12, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = "#c62f4d";
+  ctx.beginPath(); ctx.moveTo(-3, -97); ctx.lineTo(24, -104); ctx.lineTo(20, -88); ctx.lineTo(-2, -88); ctx.closePath(); ctx.fill();
+  ctx.fillStyle = "#fff";
+  ctx.beginPath(); ctx.arc(25, -104, 5.5, 0, Math.PI * 2); ctx.fill();
+  ctx.fillRect(-4, -92, 26, 6);
+  ctx.restore();
+}
+function drawCorgis() {
+  // two supervisors, watching from the porch
+  for (const [x, flip] of [[66, 1], [W - 84, -1]]) {
+    ctx.save(); ctx.translate(x, GROUND); ctx.scale(flip, 1);
+    const wag = Math.sin(state.t * 9 + x) * 0.5;
+    ctx.fillStyle = "#d98e4a";
+    ctx.beginPath(); ctx.ellipse(0, -20, 30, 17, 0, 0, Math.PI * 2); ctx.fill();      // body
+    ctx.beginPath(); ctx.arc(28, -34, 15, 0, Math.PI * 2); ctx.fill();                 // head
+    ctx.beginPath(); ctx.moveTo(18, -46); ctx.lineTo(22, -62); ctx.lineTo(30, -48); ctx.closePath(); ctx.fill(); // ear
+    ctx.beginPath(); ctx.moveTo(32, -48); ctx.lineTo(40, -62); ctx.lineTo(44, -46); ctx.closePath(); ctx.fill(); // ear
+    ctx.fillStyle = "#fff4e6";
+    ctx.beginPath(); ctx.ellipse(4, -14, 20, 11, 0, 0, Math.PI * 2); ctx.fill();      // chest
+    ctx.beginPath(); ctx.ellipse(38, -28, 9, 7, 0, 0, Math.PI * 2); ctx.fill();       // muzzle
+    ctx.strokeStyle = "#d98e4a"; ctx.lineWidth = 7; ctx.lineCap = "round";
+    ctx.beginPath(); ctx.moveTo(-28, -26); ctx.lineTo(-40, -34 + wag * 8); ctx.stroke(); // tail
+    ctx.lineWidth = 8;
+    ctx.beginPath(); ctx.moveTo(-16, -8); ctx.lineTo(-16, 0); ctx.moveTo(18, -8); ctx.lineTo(18, 0); ctx.stroke();
+    ctx.fillStyle = "#2b1c10";
+    ctx.beginPath(); ctx.arc(33, -37, 2.4, 0, Math.PI * 2); ctx.fill();               // eye
+    ctx.beginPath(); ctx.arc(46, -30, 3, 0, Math.PI * 2); ctx.fill();                 // nose
+    ctx.restore();
+  }
+}
+function draw() {
+  ctx.save();
+  if (state.shake > 0) ctx.translate((Math.random() - 0.5) * state.shake, (Math.random() - 0.5) * state.shake);
+  drawSky();
+  drawTree(120, GROUND, 0.92);
+  drawTree(W - 150, GROUND, 0.7);
+  drawGround();
+  drawStairsAndRail();
+  drawHoles();
+  drawOrnaments();
+  drawCorgis();
+  drawSkater();
+  for (const p of state.parts) {
+    ctx.globalAlpha = Math.max(0, p.life);
+    ctx.fillStyle = p.color;
+    ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2); ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+  ctx.font = "bold 20px 'Segoe UI', system-ui, sans-serif";
+  ctx.textAlign = "center";
+  for (const f of state.floats) {
+    ctx.globalAlpha = Math.max(0, Math.min(1, f.life));
+    ctx.fillStyle = f.color;
+    ctx.fillText(f.text, f.x, f.y);
+  }
+  ctx.globalAlpha = 1;
+  if (!state.running && !state.over) {
+    ctx.fillStyle = "rgba(8,11,30,.45)"; ctx.fillRect(0, 0, W, H);
+    ctx.fillStyle = "#fff";
+    ctx.font = "bold 40px 'Segoe UI', system-ui, sans-serif";
+    ctx.fillText("Rail Slide: Break Quest", W / 2, H / 2 - 26);
+    ctx.font = "20px 'Segoe UI', system-ui, sans-serif";
+    ctx.fillStyle = "#ffd166";
+    ctx.fillText("Press Start. Ollie the gopher holes. Grind the new rail.", W / 2, H / 2 + 16);
+  }
+  if (state.over) {
+    ctx.fillStyle = "rgba(8,11,30,.45)"; ctx.fillRect(0, 0, W, H);
+    ctx.fillStyle = "#fff";
+    ctx.font = "bold 44px 'Segoe UI', system-ui, sans-serif";
+    ctx.fillText("BAIL!", W / 2, H / 2 - 20);
+    ctx.font = "22px 'Segoe UI', system-ui, sans-serif";
+    ctx.fillStyle = "#ffd166";
+    ctx.fillText(`Score ${state.score} · Ornaments ${state.ornaments} · Best ${best}`, W / 2, H / 2 + 22);
+  }
+  ctx.restore();
+}
+
+/* ---------- main loop ---------- */
+function frame(ts) {
+  raf = requestAnimationFrame(frame);
+  const dt = Math.min(0.033, lastTs ? (ts - lastTs) / 1000 : 0.016);
+  lastTs = ts;
+  if (state.running) update(dt);
+  else state.t += dt; // keep the tree lights twinkling on the title screen
+  draw();
+}
+raf = requestAnimationFrame(frame);
+</script>
+</body>
+</html>
