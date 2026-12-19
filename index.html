@@ -201,7 +201,7 @@ function press() {
   state.holding = true;
   if (!state.running) return;
   if (s.mode === "roll") {
-    s.mode = "air"; s.vy = -17; s.spin = 0;
+    s.mode = "air"; s.vy = -1050; s.spin = 0;
     sfx.ollie();
     burst(s.x, GROUND, 8, "#cfd6ff", 2);
   }
@@ -283,14 +283,14 @@ function update(dt) {
 
   // skater physics
   if (s.mode === "air") {
-    s.vy += 1.75 * dt * 60 * 0.016 * 3.2;
-    s.y += s.vy * dt * 60 * 0.016 * 3.2;
+    s.vy += 2600 * dt;
+    s.y += s.vy * dt;
     if (spinDir !== 0) {
       s.spin += spinDir * dt * 7.5;
       s.rot = s.spin;
     }
     // catch the rail?
-    if (state.holding && s.x >= railX1() && s.x <= railX2() && Math.abs(s.y - railYAt(s.x)) < 26 && s.vy > -2) {
+    if (state.holding && s.x >= railX1() && s.x <= railX2() && Math.abs(s.y - railYAt(s.x)) < 30 && s.vy > -160) {
       s.mode = "grind"; s.y = railYAt(s.x); s.vy = 0; s.rot = Math.atan2(RAIL.y2 - RAIL.y1, RAIL.len);
       const spins = Math.abs(Math.round(s.spin / (Math.PI * 2)));
       if (spins > 0) { state.comboPoints += 150 * spins; state.combo += spins; addFloat(s.x, s.y - 80, `${spins * 360}° to grind!`); sfx.trick(); }
@@ -313,7 +313,7 @@ function update(dt) {
     state.comboPoints += dt * 90;
     if (Math.random() < 0.75) { burst(s.x - 6, s.y + 4, 2, "#ffd166", 1.6); sfx.grind(); }
     if (!state.holding || s.x >= railX2()) {
-      s.mode = "air"; s.vy = state.holding ? -6 : -3; s.rot = 0; s.spin = 0;
+      s.mode = "air"; s.vy = state.holding ? -520 : -260; s.rot = 0; s.spin = 0;
       if (s.x >= railX2()) { state.comboPoints += 100; addFloat(s.x, s.y - 80, "Full rail! +100"); }
       s.x = Math.min(s.x, railX2() + 4);
     }
