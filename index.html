@@ -152,7 +152,7 @@ function freshState() {
     score: 0, combo: 1, comboPoints: 0, ornaments: 0,
     skater: { x: 150, y: GROUND, vy: 0, rot: 0, spin: 0, mode: "roll", grindT: 0 },
     holes: [], orns: [], parts: [], floats: [],
-    nextHole: 700, nextOrn: 420, holding: false, railX: 620,
+    nextHole: 1100, nextOrn: 700, holding: false, railX: 620,
     shake: 0, message: "",
   };
 }
@@ -258,22 +258,22 @@ function update(dt) {
   state.t += dt;
   if (state.pace === undefined) state.pace = 1;
   if (moveDir !== 0 && state.skater.mode === "roll") state.pace = Math.max(0.55, Math.min(1.7, state.pace + moveDir * dt * 1.4));
-  state.speed = Math.min(30, (15 + state.t * 0.25) * state.pace);
-  state.scroll += state.speed * dt * 60 * 0.016 * 3.4;
+  state.speed = Math.min(1000, (540 + state.t * 15) * state.pace); // px/sec
+  state.scroll += state.speed * dt;
 
   // spawn gopher holes and ornaments ahead, in world coordinates
-  state.nextHole -= state.speed * dt * 60 * 0.055;
+  state.nextHole -= state.speed * dt;
   if (state.nextHole <= 0) {
     state.holes.push({ x: W + 60, w: 54 + Math.random() * 40, passed: false });
-    state.nextHole = 420 + Math.random() * 460;
+    state.nextHole = 700 + Math.random() * 700;
   }
-  state.nextOrn -= state.speed * dt * 60 * 0.055;
+  state.nextOrn -= state.speed * dt;
   if (state.nextOrn <= 0) {
     const high = Math.random() < 0.55;
     state.orns.push({ x: W + 60, y: high ? GROUND - 150 - Math.random() * 60 : GROUND - 46, got: false, hue: [0, 45, 140, 200, 320][Math.floor(Math.random() * 5)] });
-    state.nextOrn = 260 + Math.random() * 320;
+    state.nextOrn = 450 + Math.random() * 550;
   }
-  const drift = state.speed * dt * 60 * 0.055;
+  const drift = state.speed * dt;
   if (s.mode !== "grind") state.railX -= drift;
   if (railX2() < -90) state.railX = W + 340 + Math.random() * 520; // next stair set rolls in
   for (const h of state.holes) h.x -= drift;
@@ -286,7 +286,7 @@ function update(dt) {
     s.vy += 2600 * dt;
     s.y += s.vy * dt;
     if (spinDir !== 0) {
-      s.spin += spinDir * dt * 14; // full 360 in about 0.45s
+      s.spin += spinDir * dt * 11; // full 360 in about 0.57s
       s.rot = s.spin;
     }
     // catch the rail?
@@ -299,8 +299,8 @@ function update(dt) {
     } else if (s.y >= GROUND) {
       s.y = GROUND;
       const spins = Math.abs(Math.round(s.spin / (Math.PI * 2)));
-      const clean = Math.abs(((s.rot % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2)) < 0.65 ||
-                    Math.abs(((s.rot % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2) - Math.PI * 2) < 0.65;
+      const clean = Math.abs(((s.rot % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2)) < 1.05 ||
+                    Math.abs(((s.rot % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2) - Math.PI * 2) < 1.05;
       if (!clean && Math.abs(s.spin) > 0.6) return bail("Landed sideways. The corgis saw everything.");
       if (spins > 0) { state.comboPoints += 150 * spins; state.combo += spins; }
       s.mode = "roll"; s.rot = 0; s.spin = 0; s.vy = 0;
