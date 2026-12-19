@@ -42,6 +42,18 @@
     border-radius: 5px; padding: 1px 6px; font-family: inherit; font-size: 13px;
   }
   #howto { color: #aab4e8; text-align: center; margin-top: 14px; line-height: 1.9; font-size: 14px; }
+  #touch {
+    display: none; gap: 12px; justify-content: space-between; align-items: stretch;
+    margin-top: 14px; user-select: none; -webkit-user-select: none;
+  }
+  #touch .cluster { display: flex; gap: 12px; }
+  #touch button {
+    min-width: 76px; min-height: 76px; border-radius: 50%; font-size: 15px;
+    touch-action: none; -webkit-tap-highlight-color: transparent;
+  }
+  #touch button.spin { background: #2a3570; color: #eef1ff; font-size: 26px; }
+  #touch button.held { filter: brightness(1.25); transform: scale(0.96); }
+  @media (pointer: coarse), (max-width: 720px) { #touch { display: flex; } }
 </style>
 </head>
 <body>
@@ -62,9 +74,19 @@
       <button id="startBtn">▶ Start run</button>
       <button id="soundBtn" class="secondary">🔊 Sound on</button>
     </div>
+    <div id="touch" aria-label="Touch controls">
+      <div class="cluster">
+        <button id="spinL" class="spin" aria-label="Spin left">↺</button>
+        <button id="spinR" class="spin" aria-label="Spin right">↻</button>
+      </div>
+      <div class="cluster">
+        <button id="ollieBtn" aria-label="Ollie, hold to grind">OLLIE<br><small>hold = grind</small></button>
+      </div>
+    </div>
     <p id="howto">
       <kbd>Space</kbd> / tap = ollie &nbsp;·&nbsp; hold <kbd>Space</kbd> on the rail = grind &nbsp;·&nbsp;
-      <kbd>←</kbd><kbd>→</kbd> in the air = spin tricks &nbsp;·&nbsp; land clean to bank the combo
+      <kbd>←</kbd><kbd>→</kbd> in the air = spin tricks &nbsp;·&nbsp; land clean to bank the combo<br>
+      On mobile: big OLLIE button (hold to grind), spin buttons while airborne
     </p>
   </div>
 
@@ -197,6 +219,21 @@ addEventListener("keyup", (e) => {
 });
 cv.addEventListener("pointerdown", (e) => { e.preventDefault(); press(); });
 addEventListener("pointerup", release);
+
+/* on-screen touch controls (shown on coarse pointers / small screens) */
+function bindHold(id, down, up) {
+  const el = document.getElementById(id);
+  const start = (e) => { e.preventDefault(); el.classList.add("held"); down(); };
+  const end = (e) => { e.preventDefault(); el.classList.remove("held"); up(); };
+  el.addEventListener("pointerdown", start);
+  el.addEventListener("pointerup", end);
+  el.addEventListener("pointercancel", end);
+  el.addEventListener("pointerleave", end);
+  el.addEventListener("contextmenu", (e) => e.preventDefault());
+}
+bindHold("ollieBtn", press, release);
+bindHold("spinL", () => { spinDir = -1; }, () => { if (spinDir < 0) spinDir = 0; });
+bindHold("spinR", () => { spinDir = 1; }, () => { if (spinDir > 0) spinDir = 0; });
 
 els.sound.onclick = () => {
   soundOn = !soundOn;
@@ -477,28 +514,60 @@ function drawSkater() {
   ctx.fillRect(-4, -92, 26, 6);
   ctx.restore();
 }
+function drawDog(x, flip, coat) {
+  // coat: { body, saddle, chest, ear, leg, long } - long = dorgi proportions
+  ctx.save(); ctx.translate(x, GROUND); ctx.scale(flip, 1);
+  const wag = Math.sin(state.t * 9 + x) * 0.5;
+  const bodyRx = coat.long ? 38 : 30;
+  const headX = coat.long ? 36 : 28;
+  const earH = coat.long ? 10 : 16; // dorgi ears sit lower and flop a bit
+  // tail
+  ctx.strokeStyle = coat.body; ctx.lineWidth = 7; ctx.lineCap = "round";
+  ctx.beginPath(); ctx.moveTo(-bodyRx + 2, -26); ctx.lineTo(-bodyRx - 12, -34 + wag * 8); ctx.stroke();
+  // legs
+  ctx.strokeStyle = coat.leg; ctx.lineWidth = 8;
+  ctx.beginPath();
+  ctx.moveTo(-bodyRx + 12, -8); ctx.lineTo(-bodyRx + 12, 0);
+  ctx.moveTo(headX - 12, -8); ctx.lineTo(headX - 12, 0);
+  ctx.stroke();
+  // body
+  ctx.fillStyle = coat.body;
+  ctx.beginPath(); ctx.ellipse(0, -20, bodyRx, 17, 0, 0, Math.PI * 2); ctx.fill();
+  if (coat.saddle) { // tri-color black saddle over the back
+    ctx.fillStyle = coat.saddle;
+    ctx.beginPath(); ctx.ellipse(-4, -27, bodyRx - 6, 12, 0, Math.PI, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.ellipse(-bodyRx + 8, -22, 12, 13, 0, 0, Math.PI * 2); ctx.fill();
+  }
+  // chest
+  ctx.fillStyle = coat.chest;
+  ctx.beginPath(); ctx.ellipse(headX - 20, -14, 18, 11, 0, 0, Math.PI * 2); ctx.fill();
+  // head
+  ctx.fillStyle = coat.body;
+  ctx.beginPath(); ctx.arc(headX, -34, 15, 0, Math.PI * 2); ctx.fill();
+  if (coat.saddle) { // black cap between the ears, tan cheeks stay
+    ctx.fillStyle = coat.saddle;
+    ctx.beginPath(); ctx.arc(headX - 2, -40, 11, Math.PI * 0.95, Math.PI * 1.95); ctx.fill();
+  }
+  // ears
+  ctx.fillStyle = coat.ear;
+  ctx.beginPath(); ctx.moveTo(headX - 10, -46); ctx.lineTo(headX - 6, -46 - earH); ctx.lineTo(headX + 2, -48); ctx.closePath(); ctx.fill();
+  ctx.beginPath(); ctx.moveTo(headX + 4, -48); ctx.lineTo(headX + 12, -46 - earH); ctx.lineTo(headX + 16, -46); ctx.closePath(); ctx.fill();
+  // muzzle + blaze
+  ctx.fillStyle = coat.chest;
+  ctx.beginPath(); ctx.ellipse(headX + 10, -28, 9, 7, 0, 0, Math.PI * 2); ctx.fill();
+  if (coat.saddle) { ctx.fillRect(headX + 2, -48, 5, 16); } // white blaze up the face
+  // eye + nose
+  ctx.fillStyle = "#2b1c10";
+  ctx.beginPath(); ctx.arc(headX + 5, -37, 2.4, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath(); ctx.arc(headX + 18, -30, 3, 0, Math.PI * 2); ctx.fill();
+  ctx.restore();
+}
 function drawCorgis() {
   // two supervisors, watching from the porch
-  for (const [x, flip] of [[66, 1], [W - 84, -1]]) {
-    ctx.save(); ctx.translate(x, GROUND); ctx.scale(flip, 1);
-    const wag = Math.sin(state.t * 9 + x) * 0.5;
-    ctx.fillStyle = "#d98e4a";
-    ctx.beginPath(); ctx.ellipse(0, -20, 30, 17, 0, 0, Math.PI * 2); ctx.fill();      // body
-    ctx.beginPath(); ctx.arc(28, -34, 15, 0, Math.PI * 2); ctx.fill();                 // head
-    ctx.beginPath(); ctx.moveTo(18, -46); ctx.lineTo(22, -62); ctx.lineTo(30, -48); ctx.closePath(); ctx.fill(); // ear
-    ctx.beginPath(); ctx.moveTo(32, -48); ctx.lineTo(40, -62); ctx.lineTo(44, -46); ctx.closePath(); ctx.fill(); // ear
-    ctx.fillStyle = "#fff4e6";
-    ctx.beginPath(); ctx.ellipse(4, -14, 20, 11, 0, 0, Math.PI * 2); ctx.fill();      // chest
-    ctx.beginPath(); ctx.ellipse(38, -28, 9, 7, 0, 0, Math.PI * 2); ctx.fill();       // muzzle
-    ctx.strokeStyle = "#d98e4a"; ctx.lineWidth = 7; ctx.lineCap = "round";
-    ctx.beginPath(); ctx.moveTo(-28, -26); ctx.lineTo(-40, -34 + wag * 8); ctx.stroke(); // tail
-    ctx.lineWidth = 8;
-    ctx.beginPath(); ctx.moveTo(-16, -8); ctx.lineTo(-16, 0); ctx.moveTo(18, -8); ctx.lineTo(18, 0); ctx.stroke();
-    ctx.fillStyle = "#2b1c10";
-    ctx.beginPath(); ctx.arc(33, -37, 2.4, 0, Math.PI * 2); ctx.fill();               // eye
-    ctx.beginPath(); ctx.arc(46, -30, 3, 0, Math.PI * 2); ctx.fill();                 // nose
-    ctx.restore();
-  }
+  // left: tri-color corgi, black saddle, tan cheeks and legs, white chest and blaze
+  drawDog(72, 1, { body: "#c98a4b", saddle: "#26221f", chest: "#fff4e6", ear: "#26221f", leg: "#c98a4b", long: false });
+  // right: dorgi, all orange/light brown, longer body, lower ears
+  drawDog(W - 92, -1, { body: "#e0a35c", saddle: null, chest: "#e8b878", ear: "#c98a4b", leg: "#e0a35c", long: true });
 }
 function draw() {
   ctx.save();
