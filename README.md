@@ -10,8 +10,8 @@ synthesized in the browser.
 
 Christmas break. Concrete steps. One brand new stair rail. Grind the rail,
 ollie the gopher holes (the gophers peek), grab the ornaments, spin tricks
-in the air, and land clean to bank your combo. Two supervisors watch from the porch: a tri-color corgi (black saddle, tan
-cheeks, white blaze) and an all-orange dorgi with the longer body and
+in the air, and land clean to bank your combo. Two supervisors watch from the porch: a tri-color corgi (black body, white
+belly, light brown face accents) and an all-orange dorgi with the longer body and
 lower ears. They have seen things.
 
 ### Play it
@@ -31,7 +31,7 @@ python3 -m http.server 8000
 | Hold `Space` | Grind when you land on the rail |
 | `←` / `→` in the air | Spin tricks (land clean or bail) |
 | `Enter` | Start / restart |
-| Touch buttons | Big OLLIE button (hold to grind) and spin buttons, shown on mobile |
+| Touch buttons | Big OLLIE button (hold to grind) and spin buttons, always shown, sized for thumbs |
 
 ### Scoring
 

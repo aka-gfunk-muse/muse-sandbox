@@ -43,7 +43,7 @@
   }
   #howto { color: #aab4e8; text-align: center; margin-top: 14px; line-height: 1.9; font-size: 14px; }
   #touch {
-    display: none; gap: 12px; justify-content: space-between; align-items: stretch;
+    display: flex; gap: 12px; justify-content: space-between; align-items: stretch;
     margin-top: 14px; user-select: none; -webkit-user-select: none;
   }
   #touch .cluster { display: flex; gap: 12px; }
@@ -53,7 +53,7 @@
   }
   #touch button.spin { background: #2a3570; color: #eef1ff; font-size: 26px; }
   #touch button.held { filter: brightness(1.25); transform: scale(0.96); }
-  @media (pointer: coarse), (max-width: 720px) { #touch { display: flex; } }
+  @media (min-width: 721px) and (pointer: fine) { #touch button { min-width: 64px; min-height: 64px; opacity: .92; } }
 </style>
 </head>
 <body>
@@ -540,9 +540,9 @@ function drawDog(x, flip, coat) {
   }
   // chest
   ctx.fillStyle = coat.chest;
-  ctx.beginPath(); ctx.ellipse(headX - 20, -14, 18, 11, 0, 0, Math.PI * 2); ctx.fill();
-  // head
-  ctx.fillStyle = coat.body;
+  ctx.beginPath(); ctx.ellipse(headX - 24, -13, 24, 12, 0, 0, Math.PI * 2); ctx.fill();
+  // head (face accents can differ from the body, e.g. tan cheeks on a black dog)
+  ctx.fillStyle = coat.face || coat.body;
   ctx.beginPath(); ctx.arc(headX, -34, 15, 0, Math.PI * 2); ctx.fill();
   if (coat.saddle) { // black cap between the ears, tan cheeks stay
     ctx.fillStyle = coat.saddle;
@@ -565,7 +565,7 @@ function drawDog(x, flip, coat) {
 function drawCorgis() {
   // two supervisors, watching from the porch
   // left: tri-color corgi, black saddle, tan cheeks and legs, white chest and blaze
-  drawDog(72, 1, { body: "#c98a4b", saddle: "#26221f", chest: "#fff4e6", ear: "#26221f", leg: "#c98a4b", long: false });
+  drawDog(72, 1, { body: "#26221f", saddle: null, chest: "#fff4e6", ear: "#26221f", leg: "#26221f", face: "#c98a4b", long: false });
   // right: dorgi, all orange/light brown, longer body, lower ears
   drawDog(W - 92, -1, { body: "#e0a35c", saddle: null, chest: "#e8b878", ear: "#c98a4b", leg: "#e0a35c", long: true });
 }
