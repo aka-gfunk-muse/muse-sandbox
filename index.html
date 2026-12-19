@@ -140,7 +140,9 @@ const sfx = {
 };
 
 /* ---------- world ---------- */
-const RAIL = { x1: 330, y1: GROUND - 118, x2: 640, y2: GROUND - 34 };
+const RAIL = { len: 310, y1: GROUND - 118, y2: GROUND - 34 };
+const railX1 = () => state.railX;
+const railX2 = () => state.railX + RAIL.len;
 const STAIRS = 6;
 
 let state, raf = null, lastTs = 0;
@@ -150,14 +152,14 @@ function freshState() {
     score: 0, combo: 1, comboPoints: 0, ornaments: 0,
     skater: { x: 150, y: GROUND, vy: 0, rot: 0, spin: 0, mode: "roll", grindT: 0 },
     holes: [], orns: [], parts: [], floats: [],
-    nextHole: 700, nextOrn: 420, holding: false,
+    nextHole: 700, nextOrn: 420, holding: false, railX: 620,
     shake: 0, message: "",
   };
 }
 state = freshState();
 
 function railYAt(x) {
-  const t = (x - RAIL.x1) / (RAIL.x2 - RAIL.x1);
+  const t = (x - railX1()) / RAIL.len;
   return RAIL.y1 + t * (RAIL.y2 - RAIL.y1);
 }
 function addFloat(x, y, text, color = "#ffd166") {
@@ -272,6 +274,8 @@ function update(dt) {
     state.nextOrn = 260 + Math.random() * 320;
   }
   const drift = state.speed * dt * 60 * 0.055;
+  if (s.mode !== "grind") state.railX -= drift;
+  if (railX2() < -90) state.railX = W + 260 + Math.random() * 420; // next stair set rolls in
   for (const h of state.holes) h.x -= drift;
   for (const o of state.orns) o.x -= drift;
   state.holes = state.holes.filter(h => h.x > -120);
@@ -286,8 +290,8 @@ function update(dt) {
       s.rot = s.spin;
     }
     // catch the rail?
-    if (state.holding && s.x >= RAIL.x1 && s.x <= RAIL.x2 && Math.abs(s.y - railYAt(s.x)) < 26 && s.vy > -2) {
-      s.mode = "grind"; s.y = railYAt(s.x); s.vy = 0; s.rot = Math.atan2(RAIL.y2 - RAIL.y1, RAIL.x2 - RAIL.x1);
+    if (state.holding && s.x >= railX1() && s.x <= railX2() && Math.abs(s.y - railYAt(s.x)) < 26 && s.vy > -2) {
+      s.mode = "grind"; s.y = railYAt(s.x); s.vy = 0; s.rot = Math.atan2(RAIL.y2 - RAIL.y1, RAIL.len);
       const spins = Math.abs(Math.round(s.spin / (Math.PI * 2)));
       if (spins > 0) { state.comboPoints += 150 * spins; state.combo += spins; addFloat(s.x, s.y - 80, `${spins * 360}° to grind!`); sfx.trick(); }
       else addFloat(s.x, s.y - 80, "Grinding!");
@@ -305,13 +309,13 @@ function update(dt) {
     }
   } else if (s.mode === "grind") {
     s.x += 2.6 * dt * 60 * 0.016 * 3.2;
-    s.y = railYAt(Math.min(s.x, RAIL.x2));
+    s.y = railYAt(Math.min(s.x, railX2()));
     state.comboPoints += dt * 90;
     if (Math.random() < 0.75) { burst(s.x - 6, s.y + 4, 2, "#ffd166", 1.6); sfx.grind(); }
-    if (!state.holding || s.x >= RAIL.x2) {
+    if (!state.holding || s.x >= railX2()) {
       s.mode = "air"; s.vy = state.holding ? -6 : -3; s.rot = 0; s.spin = 0;
-      if (s.x >= RAIL.x2) { state.comboPoints += 100; addFloat(s.x, s.y - 80, "Full rail! +100"); }
-      s.x = Math.min(s.x, RAIL.x2 + 4);
+      if (s.x >= railX2()) { state.comboPoints += 100; addFloat(s.x, s.y - 80, "Full rail! +100"); }
+      s.x = Math.min(s.x, railX2() + 4);
     }
   } else { // roll
     s.y = GROUND; s.rot = 0;
@@ -426,9 +430,9 @@ function drawGround() {
   }
 }
 function drawStairsAndRail() {
-  const stepW = (RAIL.x2 - RAIL.x1 + 70) / STAIRS;
+  const stepW = (RAIL.len + 70) / STAIRS;
   for (let i = 0; i < STAIRS; i++) {
-    const x = RAIL.x1 - 46 + i * stepW;
+    const x = railX1() - 46 + i * stepW;
     const top = GROUND - (STAIRS - i) * 19;
     ctx.fillStyle = i % 2 ? "#8d93ad" : "#7c829c";
     ctx.fillRect(x, top, stepW, GROUND - top);
@@ -438,14 +442,14 @@ function drawStairsAndRail() {
   // rail posts
   ctx.strokeStyle = "#c8cede"; ctx.lineWidth = 6; ctx.lineCap = "round";
   for (const t of [0, 0.33, 0.66, 1]) {
-    const x = RAIL.x1 + t * (RAIL.x2 - RAIL.x1), y = railYAt(x);
+    const x = railX1() + t * RAIL.len, y = railYAt(x);
     ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x, y + 52); ctx.stroke();
   }
   // rail bar
   ctx.strokeStyle = "#e8ecf7"; ctx.lineWidth = 8;
-  ctx.beginPath(); ctx.moveTo(RAIL.x1 - 16, RAIL.y1 + 5); ctx.lineTo(RAIL.x2 + 16, RAIL.y2 - 4); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(railX1() - 16, RAIL.y1 + 5); ctx.lineTo(railX2() + 16, RAIL.y2 - 4); ctx.stroke();
   ctx.strokeStyle = "rgba(255,209,102,.85)"; ctx.lineWidth = 2.5;
-  ctx.beginPath(); ctx.moveTo(RAIL.x1 - 16, RAIL.y1 + 2); ctx.lineTo(RAIL.x2 + 16, RAIL.y2 - 7); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(railX1() - 16, RAIL.y1 + 2); ctx.lineTo(railX2() + 16, RAIL.y2 - 7); ctx.stroke();
 }
 function drawHoles() {
   for (const h of state.holes) {
